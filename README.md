@@ -5,6 +5,7 @@
 | `kb385606-mp2policy.sh`, `Invoke-NsxMp2Policy.ps1` | [385606](https://knowledge.broadcom.com/external/article/385606) | NSX 升 9 precheck「MP Objects found in DB」：盤點 / promote / 清 bridge FW（本頁下方） |
 | `kb452458-primary-datastore/` | [452458](https://knowledge.broadcom.com/external/article/452458) | Imported cluster 換 principal datastore：SDDC Manager inventory 匯出 / 更新 / 驗證 / 還原 |
 | `kb319975-stale-host/` | [319975](https://knowledge.broadcom.com/external/article/319975) | NSX 主機 install / upgrade 因 stale host entry 失敗：本機 Python 掃 Manager/Policy/search index 殘留、search resync、force delete + poll、support report |
+| `kb444900-fds-depot-cache/` | [444900](https://knowledge.broadcom.com/external/article/444900) | VCF 9.1 Fleet Depot Service：經 gateway 下載 binary / ISO、登入節點從快取取檔、清快取腳本做了什麼（文件，無腳本） |
 
 ---
 
