@@ -3,3 +3,7 @@ reports/
 kb385606-*.json
 __pycache__/
 kb319975-out/
+
+# EVS depot URL (contains the access token) and mirrored depot content
+depot-url.txt
+evs-addon-depot/

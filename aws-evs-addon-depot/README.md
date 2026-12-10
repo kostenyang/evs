@@ -6,7 +6,8 @@
 Amazon EVS 提供一個放 EVS 自訂 add-on 的 depot。做法只有兩步：用 AWS CLI 拿到帶 token 的 depot URL，
 再把它加成 vSphere Lifecycle Manager（vLCM）的下載來源，同步後 add-on 就會出現在映像可選的元件裡。
 
-> 這頁照 AWS 文件整理，**沒有在 EVS 環境實測**。「AWS 文件有寫的」與「我補的」分開標示。
+> 第 1 步（`get-depot-url`）與下載 depot 內容在 2026-12-10 用真實環境驗過；
+> 加進 vLCM（UI / API）與輪換 **沒有實測**。「AWS 文件有寫的」與「補充」分開標示。
 
 ## 前置條件（AWS 文件）
 
@@ -90,6 +91,82 @@ aws evs get-depot-url --environment-id env-abcde12345 --rotate
 - 輪換後，先前發出的 URL **5 分鐘內失效**。
 - vLCM 裡的下載來源要改成新的 URL，否則之後同步會失敗。
 - 懷疑 URL 外流（貼到不該貼的地方）就輪換。
+
+## 4. 實際抓到的 depot 長什麼樣（2026-12-10，台北區域 `ap-east-2`）
+
+AWS 文件的範例 URL 是 `…/<token>/depot/vmw-depot-index.xml`，實際 CLI 回的多一層 `addon-main`：
+
+```
+https://<id>.cloudfront.net/<token>/depot/addon-main/vmw-depot-index.xml
+```
+
+以 CLI 回的為準。從終端機複製 JSON 時小心結尾的引號被帶進去（變成 `…xml%22` 會 404）。
+別的區域在東京的 shell 也能查，加 `--region <區域代碼>` 即可；台北是 opt-in 區域，帳號要先啟用。
+
+結構（標準的 vLCM online depot，整包只有 12 個檔、約 278 KB）：
+
+```
+vmw-depot-index.xml                                  vendor = Amazon Web Services (AWS)
+addon/AWS/AWS-addon-index.xml                        列出 6 個 ESXi 版本的 metadata
+addon/AWS/AWS-ESXi-{8.0.0,8.0.1,8.0.2,8.0.3,9.0,9.1}-Addon-cumulative_metadata.zip   6 個內容相同
+addon/AWS/vib20/ena/AWS_bootbank_ena_2.0.0.3-1OEM.800.1.0.20143090.vib
+addon/AWS/vib20/ena/AWS_bootbank_ena_2.0.0.7-1OEM.803.0.0.24022510.vib
+addon/AWS/vib20/aws-evs-net/AWS_bootbank_aws-evs-net_1.0.10-1OEM.801.0.0.21495797.vib
+addon/AWS/vib20/evsnet/AWS_bootbank_evsnet_1.1.12-1OEM.802.0.0.22380479.vib
+```
+
+裡面有兩版 add-on：
+
+| Add-on | 發布日 | 支援的 base image | 元件 | acceptance |
+|---|---|---|---|---|
+| `Amazon-EVS-Custom-Addon 803.1.0.3-1` | 2025-07-30 | 8.0.3 | Amazon-ENA 2.0.0.3、aws-evs-net-component 1.0.10 | partner |
+| `Amazon-EVS-Custom-Addon 803.2.0.0-1` | 2026-05-21 | 8.0.3、9.0、9.1 | Amazon-ENA 2.0.0.7、evsnet-component 1.1.12（移除 aws-evs-net-component） | accepted |
+
+升到 ESX 9.0 / 9.1 的映像只能選 `803.2.0.0-1`。
+
+當時抓到的 sha256（對照用；AWS 更新 depot 後會變）：
+
+```
+13ae7e661d5c383b4ac246ecf1900c7d148e5c42313440276629f65dfbf80a54  vmw-depot-index.xml
+680cd48a53c9137833e38dbb32e3e0b9ca765ce1a4f27e68656fcc9b6608932e  addon/AWS/AWS-addon-index.xml
+26a8ad4a94bf6200e79539cda204e3a0a73bd41981bbfd8cbefe80cf16cbb655  addon/AWS/AWS-ESXi-*-Addon-cumulative_metadata.zip
+10e1832329475c1251e2dce4963df1972ec1ae8f27acff44c7d1203d9f9421b3  AWS_bootbank_aws-evs-net_1.0.10-1OEM.801.0.0.21495797.vib
+b2fdda31ca2f0e59cc5173ef8b9759b19ce0390592ec1e9a12aff14d7fd01018  AWS_bootbank_ena_2.0.0.3-1OEM.800.1.0.20143090.vib
+539377045cf54963ff4dfb7856076bcf4dc9a1f7b870e75155b66a478ef86c5f  AWS_bootbank_ena_2.0.0.7-1OEM.803.0.0.24022510.vib
+524a8b1b181a49ae380a7c31f7be9b3bdae5700eef36d4008158988a4de19885  AWS_bootbank_evsnet_1.1.12-1OEM.802.0.0.22380479.vib
+```
+
+## 5. 把整個 depot 抓到本機：`mirror_depot.py`
+
+vCenter 連不到 CloudFront、或想先看 depot 裡有什麼時用。只需要 Python 3 標準函式庫。
+這個 repo **不放** depot 的檔案（VIB 是 AWS 憑 token 發給各環境的），要用請拿自己環境的 URL 抓。
+
+把 `depotUrl` 存成一個檔（URL 含 token，所以用檔案傳、不放在指令列；腳本的輸出也不會印出 token）：
+
+```bash
+aws evs get-depot-url --environment-id <env-id> --region <region> --query depotUrl --output text > depot-url.txt
+```
+
+先列出檔案與大小，不下載：
+
+```bash
+python -I mirror_depot.py depot-url.txt ./evs-addon-depot
+```
+
+確認後下載（保留 depot 的目錄結構，每個檔印出大小與 sha256 前 16 碼）：
+
+```bash
+python -I mirror_depot.py depot-url.txt ./evs-addon-depot --get
+```
+
+用完把 `depot-url.txt` 刪掉。
+
+抓下來的是 **online depot 的目錄結構，不是 offline bundle zip**：vLCM 的 Import Updates 只收 zip，這包不能直接匯入。
+要給連不到外網的 vCenter 用，把這個目錄原樣放到內部 HTTP(S) server，再把
+`http(s)://<server>/<路徑>/vmw-depot-index.xml` 加成 vLCM 的下載來源。
+
+實測範圍：2026-12-10 用台北區域一個環境的 URL 跑過（12 個檔、大小與伺服器回報一致）。
+沒有驗 VIB 簽章；「放到內部 HTTP server 再給 vLCM 同步」這一段沒有實測。
 
 ## 要注意的
 
